@@ -1,29 +1,31 @@
-version: "3.9"
-
 services:
+
   db:
     image: postgres:15
-    container_name: ads_db
-    restart: always
+
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ads_user -d ads_db" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
     environment:
+      POSTGRES_DB: ads_db
       POSTGRES_USER: ads_user
       POSTGRES_PASSWORD: ads_password
-      POSTGRES_DB: ads_db
+
     ports:
-      - "5431:5432"
-    volumes:
-      - pg_data:/var/lib/postgresql/data
+      - "5432:5432"
 
   app:
     build: .
-    container_name: flask_app
-    restart: always
-    depends_on:
-      - db
+
     ports:
       - "5000:5000"
-    environment:
-      DATABASE_URL: postgresql://ads_user:ads_password@db:5432/ads_db
 
-volumes:
-  pg_data:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://ads_user:ads_password@db:5432/ads_db
+
+    depends_on:
+      db:
+        condition: service_healthy

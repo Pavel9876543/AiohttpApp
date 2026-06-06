@@ -1,6 +1,6 @@
-# 📦 Ads REST API (Flask + PostgreSQL + Docker)
+# 📦 Ads REST API (aiohttp + PostgreSQL + Docker)
 
-REST API для сайта объявлений, реализованный на Flask с использованием PostgreSQL и Docker.
+REST API для сайта объявлений, реализованный на **aiohttp** с использованием **PostgreSQL**, **SQLAlchemy Async** и **Docker**.
 
 ---
 
@@ -8,35 +8,34 @@ REST API для сайта объявлений, реализованный на
 
 API поддерживает полный CRUD для объявлений:
 
-- ➕ создание объявления
-- 📥 получение объявления по ID
-- ✏️ обновление объявления
-- ❌ удаление объявления
+* ➕ создание объявления
+* 📥 получение объявления по ID
+* ✏️ обновление объявления
+* ❌ удаление объявления
 
 ---
 
 ## 🧱 Стек технологий
 
-- Python 3.10
-- Flask
-- Flask-SQLAlchemy
-- PostgreSQL
-- Docker / Docker Compose
+* Python 3.12
+* aiohttp
+* SQLAlchemy 2.0 (Async ORM)
+* asyncpg
+* PostgreSQL
+* Docker / Docker Compose
 
 ---
 
 ## 📁 Структура проекта
 
-```
-
+```text
 .
 ├── app.py
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
 └── README.md
-
-````
+```
 
 ---
 
@@ -47,11 +46,11 @@ API поддерживает полный CRUD для объявлений:
 ```bash
 git clone <repo_url>
 cd <project_folder>
-````
+```
 
 ---
 
-### 2. Запуск через Docker
+### 2. Запустить контейнеры
 
 ```bash
 docker-compose up --build
@@ -59,9 +58,9 @@ docker-compose up --build
 
 ---
 
-### 3. API будет доступно
+### 3. API будет доступно по адресу
 
-```
+```text
 http://localhost:5000
 ```
 
@@ -69,23 +68,27 @@ http://localhost:5000
 
 ## 🗄️ База данных
 
-PostgreSQL запускается в Docker:
+PostgreSQL запускается в отдельном Docker-контейнере.
 
-* DB: `ads_db`
-* User: `ads_user`
-* Password: `ads_password`
-* Host (внутри Docker): `db`
-* Port: `5432`
+Параметры подключения:
+
+| Параметр | Значение     |
+| -------- | ------------ |
+| Database | ads_db       |
+| User     | ads_user     |
+| Password | ads_password |
+| Host     | db           |
+| Port     | 5432         |
 
 ---
 
 ## 📌 API Endpoints
 
----
-
 ### ➕ Создать объявление
 
 **POST** `/ads`
+
+#### Тело запроса
 
 ```json
 {
@@ -95,14 +98,14 @@ PostgreSQL запускается в Docker:
 }
 ```
 
-**Ответ:**
+#### Ответ
 
 ```json
 {
   "id": 1,
   "title": "Заголовок",
   "description": "Описание",
-  "created_at": "2026-05-12T12:00:00",
+  "created_at": "2026-06-06T12:00:00",
   "owner": "Владелец"
 }
 ```
@@ -111,16 +114,16 @@ PostgreSQL запускается в Docker:
 
 ### 📥 Получить объявление
 
-**GET** `/ads/<id>`
+**GET** `/ads/{id}`
 
-**Ответ:**
+#### Ответ
 
 ```json
 {
   "id": 1,
   "title": "Заголовок",
   "description": "Описание",
-  "created_at": "...",
+  "created_at": "2026-06-06T12:00:00",
   "owner": "Владелец"
 }
 ```
@@ -129,7 +132,9 @@ PostgreSQL запускается в Docker:
 
 ### ✏️ Обновить объявление
 
-**PUT** `/ads/<id>`
+**PUT** `/ads/{id}`
+
+#### Тело запроса
 
 ```json
 {
@@ -137,13 +142,25 @@ PostgreSQL запускается в Docker:
 }
 ```
 
+#### Ответ
+
+```json
+{
+  "id": 1,
+  "title": "Новый заголовок",
+  "description": "Описание",
+  "created_at": "2026-06-06T12:00:00",
+  "owner": "Владелец"
+}
+```
+
 ---
 
 ### ❌ Удалить объявление
 
-**DELETE** `/ads/<id>`
+**DELETE** `/ads/{id}`
 
-**Ответ:**
+#### Ответ
 
 ```json
 {
@@ -153,7 +170,35 @@ PostgreSQL запускается в Docker:
 
 ---
 
-## 🐳 Docker команды
+## 🧪 Проверка работы сервиса
+
+### Создание объявления
+
+```bash
+curl -X POST http://localhost:5000/ads \
+-H "Content-Type: application/json" \
+-d '{
+  "title":"Продам велосипед",
+  "description":"Почти новый",
+  "owner":"Ivan"
+}'
+```
+
+### Получение объявления
+
+```bash
+curl http://localhost:5000/ads/1
+```
+
+### Удаление объявления
+
+```bash
+curl -X DELETE http://localhost:5000/ads/1
+```
+
+---
+
+## 🐳 Docker
 
 ### Запуск
 
@@ -167,7 +212,7 @@ docker-compose up --build
 docker-compose down
 ```
 
-### Полная очистка (включая БД)
+### Удаление контейнеров и томов
 
 ```bash
 docker-compose down -v
@@ -177,13 +222,21 @@ docker-compose down -v
 
 ## ⚠️ Особенности реализации
 
-* База данных автоматически создаётся при старте приложения
-* Flask запускается внутри Docker-контейнера
-* Подключение к PostgreSQL через сервис `db`
-* Используется SQLAlchemy ORM
+* Используется асинхронный веб-фреймворк **aiohttp**
+* Работа с PostgreSQL осуществляется через **SQLAlchemy Async** и **asyncpg**
+* Таблицы создаются автоматически при запуске приложения
+* Приложение запускается внутри Docker-контейнера
+* Для взаимодействия с БД используется ORM SQLAlchemy
+* Реализовано ожидание готовности PostgreSQL перед запуском приложения
+
+---
+
+## 🎓 Домашнее задание
+
+Проект выполнен в рамках домашнего задания по теме **«Aiohttp»** курса **«Python в веб-разработке»**.
 
 ---
 
 ## 🧠 Автор
 
-Гусев Павел
+**Гусев Павел**

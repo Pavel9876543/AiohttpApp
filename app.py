@@ -1,33 +1,39 @@
-from flask import Flask, request, jsonify
-from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
 import os
-import time
+from datetime import datetime
 
-app = Flask(__name__)
-
-# 🔥 берем строку подключения из Docker env
-app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv(
-    "DATABASE_URL",
-    "postgresql://ads_user:ads_password@localhost:5432/ads_db"
+from aiohttp import web
+from sqlalchemy import Integer, String, Text, DateTime, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.ext.asyncio import (
+    create_async_engine,
+    async_sessionmaker,
 )
 
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-
-db = SQLAlchemy(app)
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql+asyncpg://ads_user:ads_password@db:5432/ads_db"
+)
 
 
 # =========================
-# 📦 МОДЕЛЬ
+# DATABASE
 # =========================
-class Ad(db.Model):
-    __tablename__ = 'ads'
 
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(255), nullable=False)
-    description = db.Column(db.Text, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    owner = db.Column(db.String(100), nullable=False)
+class Base(DeclarativeBase):
+    pass
+
+
+class Ad(Base):
+    __tablename__ = "ads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow
+    )
+    owner: Mapped[str] = mapped_column(String(100))
 
     def to_dict(self):
         return {
@@ -35,105 +41,133 @@ class Ad(db.Model):
             "title": self.title,
             "description": self.description,
             "created_at": self.created_at.isoformat(),
-            "owner": self.owner
+            "owner": self.owner,
         }
 
 
-# =========================
-# ⏳ ожидание Postgres (важно для Docker)
-# =========================
-def wait_for_db():
-    """Ждём пока Postgres поднимется"""
-    while True:
-        try:
-            db.engine.connect()
-            break
-        except Exception:
-            print("⏳ Waiting for DB...")
-            time.sleep(2)
-
-
-with app.app_context():
-    wait_for_db()
-    db.create_all()
+engine = create_async_engine(DATABASE_URL)
+Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 # =========================
-# 🟢 CREATE
+# CREATE
 # =========================
-@app.route('/ads', methods=['POST'])
-def create_ad():
-    data = request.get_json()
 
-    ad = Ad(
-        title=data['title'],
-        description=data['description'],
-        owner=data['owner']
+async def create_ad(request):
+    data = await request.json()
+
+    async with Session() as session:
+        ad = Ad(
+            title=data["title"],
+            description=data["description"],
+            owner=data["owner"],
+        )
+
+        session.add(ad)
+        await session.commit()
+        await session.refresh(ad)
+
+        return web.json_response(ad.to_dict(), status=201)
+
+
+# =========================
+# READ
+# =========================
+
+async def get_ad(request):
+    ad_id = int(request.match_info["ad_id"])
+
+    async with Session() as session:
+        ad = await session.get(Ad, ad_id)
+
+        if not ad:
+            return web.json_response(
+                {"error": "Ad not found"},
+                status=404
+            )
+
+        return web.json_response(ad.to_dict())
+
+
+# =========================
+# UPDATE
+# =========================
+
+async def update_ad(request):
+    ad_id = int(request.match_info["ad_id"])
+    data = await request.json()
+
+    async with Session() as session:
+        ad = await session.get(Ad, ad_id)
+
+        if not ad:
+            return web.json_response(
+                {"error": "Ad not found"},
+                status=404
+            )
+
+        ad.title = data.get("title", ad.title)
+        ad.description = data.get("description", ad.description)
+        ad.owner = data.get("owner", ad.owner)
+
+        await session.commit()
+
+        return web.json_response(ad.to_dict())
+
+
+# =========================
+# DELETE
+# =========================
+
+async def delete_ad(request):
+    ad_id = int(request.match_info["ad_id"])
+
+    async with Session() as session:
+        ad = await session.get(Ad, ad_id)
+
+        if not ad:
+            return web.json_response(
+                {"error": "Ad not found"},
+                status=404
+            )
+
+        await session.delete(ad)
+        await session.commit()
+
+        return web.json_response(
+            {"message": "Ad deleted"}
+        )
+
+
+# =========================
+# ROOT
+# =========================
+
+async def index(request):
+    return web.json_response(
+        {"status": "API running in Docker"}
     )
 
-    db.session.add(ad)
-    db.session.commit()
-
-    return jsonify(ad.to_dict()), 201
-
 
 # =========================
-# 🔵 READ
+# STARTUP
 # =========================
-@app.route('/ads/<int:ad_id>', methods=['GET'])
-def get_ad(ad_id):
-    ad = Ad.query.get(ad_id)
 
-    if not ad:
-        return jsonify({"error": "Ad not found"}), 404
-
-    return jsonify(ad.to_dict())
+async def on_startup(app):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
 
-# =========================
-# 🟡 UPDATE (PUT)
-# =========================
-@app.route('/ads/<int:ad_id>', methods=['PUT'])
-def update_ad(ad_id):
-    ad = Ad.query.get(ad_id)
+app = web.Application()
 
-    if not ad:
-        return jsonify({"error": "Ad not found"}), 404
+app.router.add_get("/", index)
 
-    data = request.get_json()
+app.router.add_post("/ads", create_ad)
+app.router.add_get("/ads/{ad_id}", get_ad)
+app.router.add_put("/ads/{ad_id}", update_ad)
+app.router.add_delete("/ads/{ad_id}", delete_ad)
 
-    ad.title = data.get('title', ad.title)
-    ad.description = data.get('description', ad.description)
-    ad.owner = data.get('owner', ad.owner)
+app.on_startup.append(on_startup)
 
-    db.session.commit()
-
-    return jsonify(ad.to_dict())
-
-
-# =========================
-# 🔴 DELETE
-# =========================
-@app.route('/ads/<int:ad_id>', methods=['DELETE'])
-def delete_ad(ad_id):
-    ad = Ad.query.get(ad_id)
-
-    if not ad:
-        return jsonify({"error": "Ad not found"}), 404
-
-    db.session.delete(ad)
-    db.session.commit()
-
-    return jsonify({"message": "Ad deleted"})
-
-
-# =========================
-# 🚀 RUN
-# =========================
-@app.route('/')
-def index():
-    return {"status": "API running in Docker"}
-
-
-if __name__ == '__main__':
-    app.run(host="0.0.0.0", port=5000, debug=True)
+if __name__ == "__main__":
+    web.run_app(app, host="0.0.0.0", port=5000)
