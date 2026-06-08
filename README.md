@@ -1,17 +1,23 @@
-# 📦 Ads REST API (aiohttp + PostgreSQL + Docker)
+# 📦 Ads REST API (aiohttp + PostgreSQL + JWT + Docker)
 
-REST API для сайта объявлений, реализованный на **aiohttp** с использованием **PostgreSQL**, **SQLAlchemy Async** и **Docker**.
+REST API для сайта объявлений, реализованный на **aiohttp** с использованием **PostgreSQL**, **SQLAlchemy Async**, **JWT-аутентификации** и **Docker**.
 
 ---
 
 ## 🚀 Возможности
 
-API поддерживает полный CRUD для объявлений:
+### Работа с пользователями
 
-* ➕ создание объявления
+* 👤 регистрация пользователя
+* 🔐 авторизация пользователя
+* 🎫 получение JWT-токена
+
+### Работа с объявлениями
+
+* ➕ создание объявления (только для авторизованных пользователей)
 * 📥 получение объявления по ID
-* ✏️ обновление объявления
-* ❌ удаление объявления
+* ✏️ редактирование объявления (только владельцем)
+* ❌ удаление объявления (только владельцем)
 
 ---
 
@@ -22,7 +28,10 @@ API поддерживает полный CRUD для объявлений:
 * SQLAlchemy 2.0 (Async ORM)
 * asyncpg
 * PostgreSQL
-* Docker / Docker Compose
+* bcrypt
+* PyJWT
+* Docker
+* Docker Compose
 
 ---
 
@@ -48,15 +57,11 @@ git clone <repo_url>
 cd <project_folder>
 ```
 
----
-
 ### 2. Запустить контейнеры
 
 ```bash
 docker-compose up --build
 ```
-
----
 
 ### 3. API будет доступно по адресу
 
@@ -68,33 +73,96 @@ http://localhost:5000
 
 ## 🗄️ База данных
 
-PostgreSQL запускается в отдельном Docker-контейнере.
+### Таблица пользователей
 
-Параметры подключения:
+| Поле          | Описание                   |
+| ------------- | -------------------------- |
+| id            | идентификатор пользователя |
+| email         | адрес электронной почты    |
+| password_hash | хэш пароля                 |
 
-| Параметр | Значение     |
-| -------- | ------------ |
-| Database | ads_db       |
-| User     | ads_user     |
-| Password | ads_password |
-| Host     | db           |
-| Port     | 5432         |
+### Таблица объявлений
+
+| Поле        | Описание                 |
+| ----------- | ------------------------ |
+| id          | идентификатор объявления |
+| title       | заголовок                |
+| description | описание                 |
+| created_at  | дата создания            |
+| owner_id    | владелец объявления      |
 
 ---
 
-## 📌 API Endpoints
+# 🔐 Аутентификация
 
-### ➕ Создать объявление
+Для защищённых методов необходимо передавать JWT-токен:
 
-**POST** `/ads`
+```http
+Authorization: Bearer <token>
+```
+
+---
+
+## 👤 Регистрация пользователя
+
+### POST /users
 
 #### Тело запроса
 
 ```json
 {
-  "title": "Заголовок",
-  "description": "Описание",
-  "owner": "Владелец"
+  "email": "user@mail.com",
+  "password": "123456"
+}
+```
+
+#### Ответ
+
+```json
+{
+  "status": "user created"
+}
+```
+
+---
+
+## 🔐 Авторизация
+
+### POST /login
+
+#### Тело запроса
+
+```json
+{
+  "email": "user@mail.com",
+  "password": "123456"
+}
+```
+
+#### Ответ
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1Ni..."
+}
+```
+
+---
+
+## 📌 API объявлений
+
+### ➕ Создать объявление
+
+**POST** `/ads`
+
+Требуется JWT-токен.
+
+#### Тело запроса
+
+```json
+{
+  "title": "Продам ноутбук",
+  "description": "Отличное состояние"
 }
 ```
 
@@ -103,10 +171,10 @@ PostgreSQL запускается в отдельном Docker-контейне�
 ```json
 {
   "id": 1,
-  "title": "Заголовок",
-  "description": "Описание",
-  "created_at": "2026-06-06T12:00:00",
-  "owner": "Владелец"
+  "title": "Продам ноутбук",
+  "description": "Отличное состояние",
+  "created_at": "2026-06-08T15:00:00",
+  "owner_id": 1
 }
 ```
 
@@ -121,10 +189,10 @@ PostgreSQL запускается в отдельном Docker-контейне�
 ```json
 {
   "id": 1,
-  "title": "Заголовок",
-  "description": "Описание",
-  "created_at": "2026-06-06T12:00:00",
-  "owner": "Владелец"
+  "title": "Продам ноутбук",
+  "description": "Отличное состояние",
+  "created_at": "2026-06-08T15:00:00",
+  "owner_id": 1
 }
 ```
 
@@ -134,6 +202,8 @@ PostgreSQL запускается в отдельном Docker-контейне�
 
 **PUT** `/ads/{id}`
 
+Требуется JWT-токен владельца объявления.
+
 #### Тело запроса
 
 ```json
@@ -142,23 +212,13 @@ PostgreSQL запускается в отдельном Docker-контейне�
 }
 ```
 
-#### Ответ
-
-```json
-{
-  "id": 1,
-  "title": "Новый заголовок",
-  "description": "Описание",
-  "created_at": "2026-06-06T12:00:00",
-  "owner": "Владелец"
-}
-```
-
 ---
 
 ### ❌ Удалить объявление
 
 **DELETE** `/ads/{id}`
+
+Требуется JWT-токен владельца объявления.
 
 #### Ответ
 
@@ -170,52 +230,120 @@ PostgreSQL запускается в отдельном Docker-контейне�
 
 ---
 
-## 🧪 Проверка работы сервиса
+# 🧪 Проверка работы API
 
-### Создание объявления
+## 1. Регистрация пользователя
 
 ```bash
-curl -X POST http://localhost:5000/ads \
+curl -X POST http://localhost:5000/users \
 -H "Content-Type: application/json" \
 -d '{
-  "title":"Продам велосипед",
-  "description":"Почти новый",
-  "owner":"Ivan"
+  "email":"user@mail.com",
+  "password":"123456"
 }'
 ```
 
-### Получение объявления
+Ответ:
+
+```json
+{
+  "status": "user created"
+}
+```
+
+---
+
+## 2. Авторизация
+
+```bash
+curl -X POST http://localhost:5000/login \
+-H "Content-Type: application/json" \
+-d '{
+  "email":"user@mail.com",
+  "password":"123456"
+}'
+```
+
+Ответ:
+
+```json
+{
+  "token":"eyJhbGciOiJIUzI1Ni..."
+}
+```
+
+Сохраните полученный токен:
+
+```bash
+TOKEN=eyJhbGciOiJIUzI1Ni...
+```
+
+---
+
+## 3. Создание объявления
+
+```bash
+curl -X POST http://localhost:5000/ads \
+-H "Authorization: Bearer $TOKEN" \
+-H "Content-Type: application/json" \
+-d '{
+  "title":"Продам велосипед",
+  "description":"Почти новый"
+}'
+```
+
+---
+
+## 4. Получение объявления
 
 ```bash
 curl http://localhost:5000/ads/1
 ```
 
-### Удаление объявления
+---
+
+## 5. Обновление объявления
 
 ```bash
-curl -X DELETE http://localhost:5000/ads/1
+curl -X PUT http://localhost:5000/ads/1 \
+-H "Authorization: Bearer $TOKEN" \
+-H "Content-Type: application/json" \
+-d '{
+  "title":"Продам горный велосипед"
+}'
 ```
 
 ---
 
-## 🐳 Docker
-
-### Запуск
+## 6. Проверка изменений
 
 ```bash
-docker-compose up --build
+curl http://localhost:5000/ads/1
 ```
 
-### Остановка
+---
+
+## 7. Удаление объявления
 
 ```bash
-docker-compose down
+curl -X DELETE http://localhost:5000/ads/1 \
+-H "Authorization: Bearer $TOKEN"
 ```
 
-### Удаление контейнеров и томов
+---
+
+## 8. Проверка удаления
 
 ```bash
-docker-compose down -v
+curl http://localhost:5000/ads/1
+```
+
+Ожидаемый ответ:
+
+```json
+{
+  "error": "Ad not found"
+}
 ```
 
 ---
@@ -223,17 +351,22 @@ docker-compose down -v
 ## ⚠️ Особенности реализации
 
 * Используется асинхронный веб-фреймворк **aiohttp**
-* Работа с PostgreSQL осуществляется через **SQLAlchemy Async** и **asyncpg**
+* Работа с PostgreSQL осуществляется через **SQLAlchemy Async**
+* Пароли хранятся в виде bcrypt-хэшей
+* Аутентификация реализована через JWT
+* Создавать объявления могут только авторизованные пользователи
+* Изменять и удалять объявления может только владелец
+* Используется SQLAlchemy ORM
 * Таблицы создаются автоматически при запуске приложения
-* Приложение запускается внутри Docker-контейнера
-* Для взаимодействия с БД используется ORM SQLAlchemy
 * Реализовано ожидание готовности PostgreSQL перед запуском приложения
+* Проект полностью контейнеризирован с помощью Docker
 
 ---
 
 ## 🎓 Домашнее задание
 
-Проект выполнен в рамках домашнего задания по теме **«Aiohttp»** курса **«Python в веб-разработке»**.
+Проект выполнен в рамках домашнего задания по теме **Aiohttp** 
+курса **«Python в веб-разработке»**.
 
 ---
 
